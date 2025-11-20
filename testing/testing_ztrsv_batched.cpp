@@ -161,20 +161,27 @@ int main( int argc, char** argv)
             // CUBLAS version    6.5 has magmaDoubleComplex const**       dA_array, requiring cast.
             // Correctly, it should be   magmaDoubleComplex const* const* dA_array, to avoid requiring cast.
             #if CUDA_VERSION >= 6050
-                cublas_time = magma_sync_wtime( opts.queue );
+                magmaDoubleComplex alpha = MAGMA_Z_ONE;
+                device_time = magma_sync_wtime( opts.queue );
                 cublasZtrsmBatched(
                     opts.handle, cublas_side_const(MagmaLeft), cublas_uplo_const(opts.uplo),
                     cublas_trans_const(opts.transA), cublas_diag_const(opts.diag),
                     int(N), 1, &alpha,
                     (const magmaDoubleComplex**) d_A_array, int(ldda),
                     d_b_array, int(N), int(batchCount) );
-                cublas_time = magma_sync_wtime( opts.queue ) - cublas_time;
-                cublas_perf = gflops / cublas_time;
-            #else
-                MAGMA_UNUSED( alpha );
+                device_time = magma_sync_wtime( opts.queue ) - device_time;
+                device_perf = gflops / device_time;
+            #elif defined(MAGMA_HAVE_HIP)
+                device_time = magma_sync_wtime( opts.queue );
+                hipblasZtrsvBatched(
+                    opts.handle, hipblas_uplo_const(opts.uplo), hipblas_trans_const(opts.transA), hipblas_diag_const(opts.diag),
+                    (int)N, (const hipblasDoubleComplex **)d_A_array, (int)ldda,
+                            (hipblasDoubleComplex **)d_b_array, (int)1, (int)batchCount );
+                device_time = magma_sync_wtime( opts.queue ) - device_time;
+                device_perf = gflops / device_time;
             #endif
 
-            magma_zgetmatrix( N, batchCount, d_b, N, h_bcublas, N, opts.queue );
+            magma_zgetmatrix( N, batchCount, d_b, N, h_bdev, N, opts.queue );
 
             /* =====================================================================
                Performs operation using CPU BLAS
